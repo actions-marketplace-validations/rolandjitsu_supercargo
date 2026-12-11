@@ -2,6 +2,12 @@
      Entries are generated from Conventional Commits on release. -->
 
 # Changelog
+## 0.1.5 (2026-12-07)
+
+### Fixes
+
+- download the checksum asset the release ships
+
 ## 0.1.4 (2026-11-25)
 
 ### Features
