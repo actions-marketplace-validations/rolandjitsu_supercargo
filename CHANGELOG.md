@@ -2,6 +2,12 @@
      Entries are generated from Conventional Commits on release. -->
 
 # Changelog
+## 0.1.6 (2026-12-18)
+
+### Features
+
+- resolve floating major refs
+
 ## 0.1.5 (2026-12-07)
 
 ### Fixes
