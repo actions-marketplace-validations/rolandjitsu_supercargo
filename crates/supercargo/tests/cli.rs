@@ -39,7 +39,7 @@ fn plan_emits_valid_json_and_pipes_into_emit() {
         String::from_utf8_lossy(&out.stderr)
     );
     let plan: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(plan["schema_version"], 1);
+    assert_eq!(plan["schema_version"], 2);
     assert_eq!(plan["targets"].as_array().unwrap().len(), 2);
     assert_eq!(plan["targets"][0]["decision"]["action"], "build");
 
@@ -342,6 +342,112 @@ fn explain_reports_skips_too() {
     assert!(stdout.contains("no inputs changed"), "stdout: {stdout}");
 }
 
+#[test]
+fn explain_and_hash_show_the_bin() {
+    let repo = demo_repo();
+    replace(
+        repo.path(),
+        "crates/svc-alpha/Cargo.toml",
+        "[package.metadata.supercargo]\n",
+        "[package.metadata.supercargo]\nbin = \"svc-alpha\"\n",
+    );
+    git(repo.path(), &["commit", "-qam", "feat: name the alpha bin"]);
+
+    for args in [
+        &[
+            "explain",
+            "svc-alpha",
+            "--strategy",
+            "diff",
+            "--base",
+            "HEAD",
+        ][..],
+        &["hash", "svc-alpha", "-v"][..],
+    ] {
+        let manifest = manifest(&repo);
+        let out = supercargo(&[args, &["--manifest-path", &manifest]].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            stdout.lines().any(|l| l.trim() == "bin: svc-alpha"),
+            "stdout: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn explain_prefers_image_names_over_crate_names() {
+    // Crate svc-alpha packages image "aaa"; crate svc-beta packages an image
+    // named "svc-alpha". `--only svc-alpha` matches both, and "aaa" sorts
+    // first, but explain must report the image with that name.
+    let repo = demo_repo();
+    replace(
+        repo.path(),
+        "crates/svc-alpha/Cargo.toml",
+        "[package.metadata.supercargo]\n",
+        "[package.metadata.supercargo]\nimage = \"aaa\"\n",
+    );
+    replace(
+        repo.path(),
+        "crates/svc-beta/Cargo.toml",
+        "image = \"beta\"",
+        "image = \"svc-alpha\"",
+    );
+    git(repo.path(), &["commit", "-qam", "chore: rename images"]);
+
+    let out = supercargo(&[
+        "explain",
+        "svc-alpha",
+        "--manifest-path",
+        &manifest(&repo),
+        "--strategy",
+        "diff",
+        "--base",
+        "HEAD",
+    ]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.starts_with("image registry.example.com/demo/svc-alpha (crate svc-beta)"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn explain_rejects_a_crate_with_several_images() {
+    let repo = demo_repo();
+    replace(
+        repo.path(),
+        "crates/svc-beta/Cargo.toml",
+        "[package.metadata.supercargo]\nimage = \"beta\"\n",
+        "[[package.metadata.supercargo.images]]\nimage = \"beta-debug\"\n\n\
+         [[package.metadata.supercargo.images]]\nimage = \"beta\"\n",
+    );
+    replace(
+        repo.path(),
+        "crates/svc-beta/Cargo.toml",
+        "[package.metadata.supercargo.build_args]",
+        "[package.metadata.supercargo.images.build_args]",
+    );
+    git(repo.path(), &["commit", "-qam", "feat: split beta"]);
+
+    let out = supercargo(&["explain", "svc-beta", "--manifest-path", &manifest(&repo)]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("crate svc-beta packages several images (beta, beta-debug)"),
+        "stderr: {stderr}"
+    );
+}
+
 fn supercargo(args: &[&str]) -> Output {
     supercargo_env(args, &[])
 }
@@ -387,6 +493,13 @@ fn append(root: &Path, path: &str, suffix: &str) {
     let mut text = std::fs::read_to_string(&file).unwrap();
     text.push_str(suffix);
     std::fs::write(&file, text).unwrap();
+}
+
+fn replace(root: &Path, path: &str, from: &str, to: &str) {
+    let file = root.join(path);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(from), "{path} does not contain {from:?}");
+    std::fs::write(&file, text.replace(from, to)).unwrap();
 }
 
 fn git(cwd: &Path, args: &[&str]) {

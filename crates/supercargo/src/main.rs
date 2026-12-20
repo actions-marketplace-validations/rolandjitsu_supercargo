@@ -321,13 +321,17 @@ fn explain(name: &str, args: &PlanArgs) -> anyhow::Result<()> {
     let plan = compute_plan(args)?;
     let planned = plan
         .targets
-        .first()
+        .iter()
+        .find(|t| t.name == target.name)
         .context("image missing from its own plan")?;
 
     println!("image {} (crate {})", planned.image, planned.crate_name);
     println!("  decision: {}", decision_word(planned));
     for reason in &planned.reasons {
         println!("    - {reason}");
+    }
+    if let Some(bin) = &planned.bin {
+        println!("  bin: {bin}");
     }
     println!("  input hash: {}", planned.input_hash);
     println!("  tags: {}", planned.tags.join(", "));
@@ -378,6 +382,9 @@ fn show_hash(name: &str, verbose: bool, args: &PlanArgs) -> anyhow::Result<()> {
             for v in versions {
                 println!("package: {pkg}@{v}");
             }
+        }
+        if let Some(bin) = &set.bin {
+            println!("bin: {bin}");
         }
         for (k, v) in &set.build_args {
             println!("build-arg: {k}={v}");
