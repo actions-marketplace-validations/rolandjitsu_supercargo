@@ -2,6 +2,13 @@
      Entries are generated from Conventional Commits on release. -->
 
 # Changelog
+## 0.1.7 (2026-12-20)
+
+### Features
+
+- add bin to image config
+- support multiple images per crate
+
 ## 0.1.6 (2026-12-18)
 
 ### Features
